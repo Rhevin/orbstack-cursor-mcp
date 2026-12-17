@@ -31,25 +31,32 @@ def pos(*values: str) -> list[str]:
     return list(values)
 
 
-def run(args: list[str]) -> str:
-    """Run a command (no shell) and return its output."""
+MAX_OUTPUT = 50_000  # chars kept, so one call cannot flood the agent's context
+SLOW = 300  # seconds for pulls and compose, which often exceed the default
+
+
+def run(args: list[str], timeout: int = 30) -> str:
+    """Run a command (no shell) and return its output, keeping the tail if long."""
     try:
         result = subprocess.run(
-            args, check=False, capture_output=True, text=True, timeout=30
+            args, check=False, capture_output=True, text=True, timeout=timeout
         )
-        output = result.stdout.strip()
-        if result.returncode != 0:
-            error = result.stderr.strip()
-            return (
-                f"Error: {error}"
-                if error
-                else f"Command failed with code {result.returncode}"
-            )
-        return output if output else "Done."
     except subprocess.TimeoutExpired:
-        return "Error: Command timed out after 30 seconds."
+        return f"Error: Command timed out after {timeout} seconds."
     except OSError as e:
         return f"Error: {e!s}"
+    if result.returncode != 0:
+        error = result.stderr.strip()
+        out = (
+            f"Error: {error}"
+            if error
+            else f"Command failed with code {result.returncode}"
+        )
+    else:
+        out = result.stdout.strip() or "Done."
+    if len(out) > MAX_OUTPUT:
+        out = f"[truncated, last {MAX_OUTPUT} chars]\n" + out[-MAX_OUTPUT:]
+    return out
 
 
 # ── Docker Container Tools ─────────────────────────────────────────
@@ -200,7 +207,7 @@ def docker_pull(image: str) -> str:
     Args:
         image: Image to pull (e.g. 'nginx:latest')
     """
-    return run(DOCKER + ["pull", *pos(image)])
+    return run(DOCKER + ["pull", *pos(image)], timeout=SLOW)
 
 
 @mcp.tool()
@@ -238,7 +245,7 @@ def docker_compose_up(
     cmd = compose(project_dir) + ["up"]
     if detach:
         cmd.append("-d")
-    return run(cmd + pos(*(services or [])))
+    return run(cmd + pos(*(services or [])), timeout=SLOW)
 
 
 @mcp.tool()
@@ -249,7 +256,9 @@ def docker_compose_down(project_dir: str, volumes: bool = False) -> str:
         project_dir: Path to the directory containing docker-compose.yml
         volumes: Remove volumes too
     """
-    return run(compose(project_dir) + ["down", *(["-v"] if volumes else [])])
+    return run(
+        compose(project_dir) + ["down", *(["-v"] if volumes else [])], timeout=SLOW
+    )
 
 
 @mcp.tool(annotations=READ_ONLY)

@@ -55,3 +55,28 @@ def test_run_values_cannot_add_flags(calls):
 def test_exec_splits_command_without_shell(calls):
     server.docker_exec("web", "sh -c 'ls | wc -l'")
     assert calls[-1][-3:] == ["sh", "-c", "ls | wc -l"]
+
+
+def test_long_output_keeps_tail(monkeypatch):
+    big = "x" * server.MAX_OUTPUT + "END"
+    monkeypatch.setattr(
+        server.subprocess,
+        "run",
+        lambda args, **kw: subprocess.CompletedProcess(args, 0, big, ""),
+    )
+    out = server.docker_system_df()
+    assert out.startswith("[truncated") and out.endswith("END")
+    assert len(out) < len(big) + 100
+
+
+def test_slow_commands_get_longer_timeout(monkeypatch):
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen[args[3]] = kw["timeout"]
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    server.docker_pull("nginx")
+    server.docker_logs("web")
+    assert seen == {"pull": server.SLOW, "logs": 30}

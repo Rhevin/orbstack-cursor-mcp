@@ -408,7 +408,9 @@ def orb_run(machine: str, command: str) -> str:
         machine: Machine name
         command: Command to run
     """
-    return run(["orb", "run", "-m", *pos(machine), "--", *shlex.split(command)])
+    # orb has no "--"; it stops reading flags at the command, so its first word is checked.
+    argv = shlex.split(command) or [""]  # pos() refuses an empty command too
+    return run(["orb", "run", "-m", *pos(machine, argv[0]), *argv[1:]])
 
 
 @mcp.tool(annotations=READ_ONLY)

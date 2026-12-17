@@ -24,7 +24,11 @@ An MCP server that lets Cursor, Claude Desktop, and other AI tools manage your O
 - Docker and kubectl calls are pinned to the `orbstack` context, so they never touch another engine or cluster.
 - Names and IDs that start with `-` are rejected, so they cannot smuggle in extra flags.
 - Read-only tools carry the MCP `readOnlyHint`; clients treat the rest as destructive and can ask before running them.
-- `docker_exec`, `orb_run` and `docker_run` volume mounts still give the agent real power inside OrbStack. Only connect agents you trust.
+- Output is cut to the last 50,000 characters; pulls and compose get 300 seconds, other commands 30.
+- Some tools still reach your Mac by design. Only connect agents you trust:
+  - `orb_run`: OrbStack Linux machines mount `/Users` and can run macOS commands with `mac`, so this is close to running commands on your Mac.
+  - `docker_run` volumes: mounting `/`, `~`, `~/.ssh` or `/var/run/docker.sock` gives the container that access (the socket means full control of Docker).
+  - `docker_compose_up` and `kubectl_apply` run whatever the file defines, including privileged containers and pods.
 
 ## Install
 

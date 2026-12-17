@@ -15,7 +15,7 @@ An MCP server that lets Cursor, Claude Desktop, and other AI tools manage your O
 ## Prerequisites
 
 - [OrbStack](https://orbstack.dev/) installed and running
-- [uv](https://docs.astral.sh/uv/) (it installs Python 3.10+ for you)
+- [uv](https://docs.astral.sh/uv/) (it installs Python 3.11+ for you)
 - `docker` and `orb` commands working in your terminal
 
 ## Security
@@ -33,7 +33,7 @@ An MCP server that lets Cursor, Claude Desktop, and other AI tools manage your O
 
 ## Install
 
-Install [uv](https://docs.astral.sh/uv/) once; it fetches Python 3.10+ and the dependencies itself:
+Install [uv](https://docs.astral.sh/uv/) once; it fetches Python 3.11+ and the dependencies itself:
 
 ```bash
 brew install uv

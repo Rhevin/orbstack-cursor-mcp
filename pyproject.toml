@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "MCP server for OrbStack: Docker containers, Linux machines and Kubernetes"
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = ["mcp>=1.30.0,<2"]
 
 [project.scripts]

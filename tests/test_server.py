@@ -80,3 +80,39 @@ def test_slow_commands_get_longer_timeout(monkeypatch):
     server.docker_pull("nginx")
     server.docker_logs("web")
     assert seen == {"pull": server.SLOW, "logs": 30}
+
+
+def test_failure_raises_so_client_sees_error(monkeypatch):
+    monkeypatch.setattr(
+        server.subprocess,
+        "run",
+        lambda args, **kw: subprocess.CompletedProcess(
+            args, 1, "", "no such container"
+        ),
+    )
+    with pytest.raises(RuntimeError, match="no such container"):
+        server.docker_logs("web")
+
+
+def test_compose_runs_in_project_dir(monkeypatch):
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen.update(args=args, cwd=kw["cwd"])
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    server.docker_compose_ps("/proj")
+    assert seen == {"args": server.DOCKER + ["compose", "ps"], "cwd": "/proj"}
+
+
+def test_logs_include_stderr(monkeypatch):
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen["stderr"] = kw["stderr"]
+        return subprocess.CompletedProcess(args, 0, "line", None)
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    server.docker_logs("web")
+    assert seen["stderr"] is subprocess.STDOUT

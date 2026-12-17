@@ -4,7 +4,6 @@ OrbStack MCP Server
 Manage Docker containers, Linux VMs, and Kubernetes through MCP.
 """
 
-import os
 import shlex
 import subprocess
 
@@ -32,28 +31,40 @@ def pos(*values: str) -> list[str]:
 
 
 MAX_OUTPUT = 50_000  # chars kept, so one call cannot flood the agent's context
-SLOW = 300  # seconds for pulls and compose, which often exceed the default
+SLOW = 300  # seconds for pulls, compose and VM creation, which often exceed 30
 
 
-def run(args: list[str], timeout: int = 30) -> str:
-    """Run a command (no shell) and return its output, keeping the tail if long."""
+def run(
+    args: list[str], timeout: int = 30, cwd: str | None = None, logs: bool = False
+) -> str:
+    """Run a command (no shell) and return its output, keeping the tail if long.
+
+    Raises RuntimeError on failure, so MCP clients see the call as failed.
+    logs=True merges stderr into the output: `docker logs` and `kubectl logs`
+    pass the container's stderr through on their own stderr.
+    """
     try:
         result = subprocess.run(
-            args, check=False, capture_output=True, text=True, timeout=timeout
+            args,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT if logs else subprocess.PIPE,
+            text=True,
+            timeout=timeout,
+            cwd=cwd,
         )
     except subprocess.TimeoutExpired:
-        return f"Error: Command timed out after {timeout} seconds."
+        raise RuntimeError(f"Command timed out after {timeout} seconds.") from None
     except OSError as e:
-        return f"Error: {e!s}"
+        raise RuntimeError(str(e)) from None
     if result.returncode != 0:
-        error = result.stderr.strip()
-        out = (
-            f"Error: {error}"
-            if error
-            else f"Command failed with code {result.returncode}"
+        error = (
+            (result.stderr or "").strip()
+            or result.stdout.strip()
+            or f"Command failed with code {result.returncode}"
         )
-    else:
-        out = result.stdout.strip() or "Done."
+        raise RuntimeError(error[-MAX_OUTPUT:])
+    out = result.stdout.strip() or "Done."
     if len(out) > MAX_OUTPUT:
         out = f"[truncated, last {MAX_OUTPUT} chars]\n" + out[-MAX_OUTPUT:]
     return out
@@ -97,7 +108,7 @@ def docker_run(
     cmd += [f"--publish={p}" for p in ports or []]
     cmd += [f"--env={e}" for e in env or []]
     cmd += [f"--volume={v}" for v in volumes or []]
-    return run(cmd + pos(image))
+    return run(cmd + pos(image), timeout=SLOW)  # may pull the image first
 
 
 @mcp.tool()
@@ -155,7 +166,7 @@ def docker_logs(container: str, tail: int = 100) -> str:
         container: Container name or ID
         tail: Number of lines from the end (default: 100)
     """
-    return run(DOCKER + ["logs", f"--tail={tail}", *pos(container)])
+    return run(DOCKER + ["logs", f"--tail={tail}", *pos(container)], logs=True)
 
 
 @mcp.tool()
@@ -224,11 +235,9 @@ def docker_rmi(images: list[str], force: bool = False) -> str:
 # ── Docker Compose Tools ───────────────────────────────────────────
 
 
-def compose(project_dir: str) -> list[str]:
-    return DOCKER + [
-        "compose",
-        f"--file={os.path.join(project_dir, 'docker-compose.yml')}",
-    ]
+def compose(project_dir: str, args: list[str]) -> str:
+    # cwd lets compose find compose.yaml / docker-compose.yml itself.
+    return run(DOCKER + ["compose", *args], timeout=SLOW, cwd=project_dir)
 
 
 @mcp.tool()
@@ -238,14 +247,14 @@ def docker_compose_up(
     """Start services defined in a docker-compose file.
 
     Args:
-        project_dir: Path to the directory containing docker-compose.yml
+        project_dir: Directory with the compose file (compose.yaml, docker-compose.yml, ...)
         detach: Run in background (default: True)
         services: Specific services to start
     """
-    cmd = compose(project_dir) + ["up"]
+    cmd = ["up"]
     if detach:
         cmd.append("-d")
-    return run(cmd + pos(*(services or [])), timeout=SLOW)
+    return compose(project_dir, cmd + pos(*(services or [])))
 
 
 @mcp.tool()
@@ -253,12 +262,10 @@ def docker_compose_down(project_dir: str, volumes: bool = False) -> str:
     """Stop and remove services defined in a docker-compose file.
 
     Args:
-        project_dir: Path to the directory containing docker-compose.yml
+        project_dir: Directory with the compose file (compose.yaml, docker-compose.yml, ...)
         volumes: Remove volumes too
     """
-    return run(
-        compose(project_dir) + ["down", *(["-v"] if volumes else [])], timeout=SLOW
-    )
+    return compose(project_dir, ["down", *(["-v"] if volumes else [])])
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -266,9 +273,9 @@ def docker_compose_ps(project_dir: str) -> str:
     """List containers for a compose project.
 
     Args:
-        project_dir: Path to the directory containing docker-compose.yml
+        project_dir: Directory with the compose file (compose.yaml, docker-compose.yml, ...)
     """
-    return run(compose(project_dir) + ["ps"])
+    return compose(project_dir, ["ps"])
 
 
 # ── Docker System Tools ────────────────────────────────────────────
@@ -354,8 +361,8 @@ def orb_start(machine: str) -> str:
     Args:
         machine: Machine name to start
     """
-    result = run(["orb", "start", *pos(machine)])
-    return result if "Error" in result else f"Machine '{machine}' started."
+    run(["orb", "start", *pos(machine)])
+    return f"Machine '{machine}' started."
 
 
 @mcp.tool()
@@ -365,8 +372,8 @@ def orb_stop(machine: str) -> str:
     Args:
         machine: Machine name to stop
     """
-    result = run(["orb", "stop", *pos(machine)])
-    return result if "Error" in result else f"Machine '{machine}' stopped."
+    run(["orb", "stop", *pos(machine)])
+    return f"Machine '{machine}' stopped."
 
 
 @mcp.tool()
@@ -377,8 +384,8 @@ def orb_create(distro: str, name: str | None = None) -> str:
         distro: Linux distro (e.g. 'ubuntu', 'debian', 'fedora', 'arch')
         name: Custom machine name
     """
-    result = run(["orb", "create", *pos(distro, *([name] if name else []))])
-    return result if "Error" in result else f"Machine created with distro '{distro}'."
+    run(["orb", "create", *pos(distro, *([name] if name else []))], timeout=SLOW)
+    return f"Machine created with distro '{distro}'."
 
 
 @mcp.tool()
@@ -388,8 +395,8 @@ def orb_delete(machine: str) -> str:
     Args:
         machine: Machine name to delete
     """
-    result = run(["orb", "delete", "-f", *pos(machine)])
-    return result if "Error" in result else f"Machine '{machine}' deleted."
+    run(["orb", "delete", "-f", *pos(machine)])
+    return f"Machine '{machine}' deleted."
 
 
 @mcp.tool()
@@ -407,12 +414,20 @@ def orb_run(machine: str, command: str) -> str:
 @mcp.tool(annotations=READ_ONLY)
 def orb_info() -> str:
     """Get OrbStack system info and status."""
-    status = run(["orbctl", "status"])
     fmt = (
         "Server: {{.ServerVersion}} | Containers: {{.Containers}} | Images: {{.Images}}"
     )
-    docker_info = run(DOCKER + ["info", "--format", fmt])
-    return f"OrbStack Status:\n{status}\n\nDocker Info:\n{docker_info}"
+    parts = []
+    # Report each part even when the other fails (e.g. OrbStack stopped).
+    for label, args in [
+        ("OrbStack Status", ["orbctl", "status"]),
+        ("Docker Info", DOCKER + ["info", "--format", fmt]),
+    ]:
+        try:
+            parts.append(f"{label}:\n{run(args)}")
+        except RuntimeError as e:
+            parts.append(f"{label}:\nError: {e}")
+    return "\n\n".join(parts)
 
 
 # ── Kubernetes Tools ───────────────────────────────────────────────
@@ -474,9 +489,9 @@ def kubectl_logs(
         cmd.append(f"--namespace={namespace}")
     if container:
         cmd.append(f"--container={container}")
-    if tail:
+    if tail is not None:
         cmd.append(f"--tail={tail}")
-    return run(cmd)
+    return run(cmd, logs=True)
 
 
 @mcp.tool()
@@ -495,5 +510,10 @@ def kubectl_apply(file: str, namespace: str | None = None) -> str:
 
 # ── Run ────────────────────────────────────────────────────────────
 
-if __name__ == "__main__":
+
+def main() -> None:
     mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

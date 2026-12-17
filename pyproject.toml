@@ -1,0 +1,18 @@
+[project]
+name = "orbstack-mcp"
+version = "0.1.0"
+description = "MCP server for OrbStack: Docker containers, Linux machines and Kubernetes"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = ["mcp>=1.30.0,<2"]
+
+[project.scripts]
+orbstack-mcp = "server:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["server"]

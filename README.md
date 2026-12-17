@@ -2,7 +2,7 @@
 
 An MCP server that lets Cursor, Claude Desktop, and other AI tools manage your OrbStack Docker containers, Linux VMs, and Kubernetes clusters.
 
-## 32 Tools Included
+## 33 Tools Included
 
 - **Docker Containers** — list, run, stop, start, restart, remove, logs, exec, inspect, stats
 - **Docker Images** — list, pull, remove
@@ -17,6 +17,14 @@ An MCP server that lets Cursor, Claude Desktop, and other AI tools manage your O
 - [OrbStack](https://orbstack.dev/) installed and running
 - Python 3.10+
 - `docker` and `orb` commands working in your terminal
+
+## Security
+
+- Commands run without a shell, so tool arguments cannot inject host commands.
+- Docker and kubectl calls are pinned to the `orbstack` context, so they never touch another engine or cluster.
+- Names and IDs that start with `-` are rejected, so they cannot smuggle in extra flags.
+- Read-only tools carry the MCP `readOnlyHint`; clients treat the rest as destructive and can ask before running them.
+- `docker_exec`, `orb_run` and `docker_run` volume mounts still give the agent real power inside OrbStack. Only connect agents you trust.
 
 ## Install
 
@@ -52,7 +60,7 @@ Add to `.cursor/mcp.json` in your project root (or global Cursor settings):
   "mcpServers": {
     "orbstack": {
       "command": "uv",
-      "args": ["run", "--with", "mcp", "python", "/FULL/PATH/TO/orbstack-mcp-python/server.py""]
+      "args": ["run", "--with", "mcp", "python", "/FULL/PATH/TO/orbstack-mcp-python/server.py"]
     }
   }
 }
@@ -87,4 +95,4 @@ npx @modelcontextprotocol/inspector python3 server.py
 
 ## License
 
-MIT
+Apache 2.0

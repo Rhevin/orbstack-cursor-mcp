@@ -1,0 +1,57 @@
+import subprocess
+
+import pytest
+
+import server
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    seen = []
+
+    def fake_run(args, **kwargs):
+        assert not kwargs.get("shell"), "commands must not go through a shell"
+        seen.append(args)
+        return subprocess.CompletedProcess(args, 0, "ok", "")
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    return seen
+
+
+def test_shell_metacharacters_stay_one_argument(calls):
+    server.docker_logs("web; touch /tmp/pwned")
+    assert calls[-1] == server.DOCKER + ["logs", "--tail=100", "web; touch /tmp/pwned"]
+
+
+def test_docker_and_kubectl_pinned_to_orbstack(calls):
+    server.docker_system_df()
+    server.kubectl_get("pods")
+    assert calls[0][:3] == ["docker", "--context", "orbstack"]
+    assert calls[1][:3] == ["kubectl", "--context", "orbstack"]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: server.docker_run("--privileged"),
+        lambda: server.docker_stop(["--time=0", "web"]),
+        lambda: server.docker_exec("--privileged", "id"),
+        lambda: server.orb_run("-u", "id"),
+        lambda: server.kubectl_describe("pod", "--raw=/"),
+    ],
+)
+def test_flag_like_positionals_rejected(calls, call):
+    with pytest.raises(ValueError):
+        call()
+    assert calls == []
+
+
+def test_run_values_cannot_add_flags(calls):
+    server.docker_run("nginx", name="x --privileged", ports=["--pid=host"])
+    assert "--privileged" not in calls[-1]
+    assert "--publish=--pid=host" in calls[-1]
+
+
+def test_exec_splits_command_without_shell(calls):
+    server.docker_exec("web", "sh -c 'ls | wc -l'")
+    assert calls[-1][-3:] == ["sh", "-c", "ls | wc -l"]

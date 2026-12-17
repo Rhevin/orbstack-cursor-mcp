@@ -7,7 +7,6 @@ Manage Docker containers, Linux VMs, and Kubernetes through MCP.
 import os
 import shlex
 import subprocess
-from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
@@ -35,7 +34,9 @@ def pos(*values: str) -> list[str]:
 def run(args: list[str]) -> str:
     """Run a command (no shell) and return its output."""
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(
+            args, check=False, capture_output=True, text=True, timeout=30
+        )
         output = result.stdout.strip()
         if result.returncode != 0:
             error = result.stderr.strip()
@@ -47,8 +48,8 @@ def run(args: list[str]) -> str:
         return output if output else "Done."
     except subprocess.TimeoutExpired:
         return "Error: Command timed out after 30 seconds."
-    except Exception as e:
-        return f"Error: {str(e)}"
+    except OSError as e:
+        return f"Error: {e!s}"
 
 
 # ── Docker Container Tools ─────────────────────────────────────────
@@ -64,10 +65,10 @@ def docker_list_containers(all: bool = False) -> str:
 @mcp.tool()
 def docker_run(
     image: str,
-    name: Optional[str] = None,
-    ports: Optional[list[str]] = None,
-    env: Optional[list[str]] = None,
-    volumes: Optional[list[str]] = None,
+    name: str | None = None,
+    ports: list[str] | None = None,
+    env: list[str] | None = None,
+    volumes: list[str] | None = None,
     detach: bool = True,
 ) -> str:
     """Create and start a new Docker container.
@@ -173,7 +174,7 @@ def docker_inspect(container: str) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY)
-def docker_stats(containers: Optional[list[str]] = None) -> str:
+def docker_stats(containers: list[str] | None = None) -> str:
     """Show resource usage statistics for running containers.
 
     Args:
@@ -225,7 +226,7 @@ def compose(project_dir: str) -> list[str]:
 
 @mcp.tool()
 def docker_compose_up(
-    project_dir: str, detach: bool = True, services: Optional[list[str]] = None
+    project_dir: str, detach: bool = True, services: list[str] | None = None
 ) -> str:
     """Start services defined in a docker-compose file.
 
@@ -296,7 +297,7 @@ def docker_network_ls() -> str:
 
 
 @mcp.tool()
-def docker_network_create(name: str, driver: Optional[str] = None) -> str:
+def docker_network_create(name: str, driver: str | None = None) -> str:
     """Create a Docker network.
 
     Args:
@@ -360,7 +361,7 @@ def orb_stop(machine: str) -> str:
 
 
 @mcp.tool()
-def orb_create(distro: str, name: Optional[str] = None) -> str:
+def orb_create(distro: str, name: str | None = None) -> str:
     """Create a new OrbStack Linux machine.
 
     Args:
@@ -411,7 +412,7 @@ def orb_info() -> str:
 @mcp.tool(annotations=READ_ONLY)
 def kubectl_get(
     resource: str,
-    namespace: Optional[str] = None,
+    namespace: str | None = None,
     all_namespaces: bool = False,
 ) -> str:
     """Get Kubernetes resources (pods, services, deployments, etc.).
@@ -430,7 +431,7 @@ def kubectl_get(
 
 
 @mcp.tool(annotations=READ_ONLY)
-def kubectl_describe(resource: str, name: str, namespace: Optional[str] = None) -> str:
+def kubectl_describe(resource: str, name: str, namespace: str | None = None) -> str:
     """Describe a Kubernetes resource in detail.
 
     Args:
@@ -447,9 +448,9 @@ def kubectl_describe(resource: str, name: str, namespace: Optional[str] = None) 
 @mcp.tool(annotations=READ_ONLY)
 def kubectl_logs(
     pod: str,
-    namespace: Optional[str] = None,
-    container: Optional[str] = None,
-    tail: Optional[int] = None,
+    namespace: str | None = None,
+    container: str | None = None,
+    tail: int | None = None,
 ) -> str:
     """Get logs from a Kubernetes pod.
 
@@ -470,7 +471,7 @@ def kubectl_logs(
 
 
 @mcp.tool()
-def kubectl_apply(file: str, namespace: Optional[str] = None) -> str:
+def kubectl_apply(file: str, namespace: str | None = None) -> str:
     """Apply a Kubernetes manifest from a file path.
 
     Args:

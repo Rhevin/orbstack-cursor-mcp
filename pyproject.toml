@@ -5,7 +5,7 @@ description = "MCP server for OrbStack: Docker containers, Linux machines and Ku
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.30.0,<2"]
+dependencies = ["mcp>=1.30.0,<3"]
 
 [project.scripts]
 orbstack-mcp = "server:main"
